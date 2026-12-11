@@ -205,9 +205,13 @@ namespace DisplayHotkeys
             activeTimerAction = action;
             idleBaseline = DateTime.Now;
             idleActionExecuted = false;
+            stage2ActionExecuted = false;
+            stage2WarnedOneMinute = false;
             idleWarnedOneMinute = minutes <= 1;
             AppLog.Info("Idle watch enabled: " + minutes + " minute(s), action=" + action +
-                        ", ignoreMouse=" + settings.IdleIgnoreMouse);
+                        ", ignoreMouse=" + settings.IdleIgnoreMouse +
+                        ", stage2=" + settings.IdleStage2Enabled +
+                        "/" + settings.Stage2Action + "@" + settings.Stage2Minutes + "min");
             UpdateUi();
 
             if (silent)
@@ -234,6 +238,8 @@ namespace DisplayHotkeys
             bool wasEnabled = idleWatchEnabled;
             idleWatchEnabled = false;
             idleActionExecuted = false;
+            stage2ActionExecuted = false;
+            stage2WarnedOneMinute = false;
             idleWarnedOneMinute = false;
             keyboardIdleTracker.Uninstall();
             settings.IdleWatchEnabled = false;
@@ -291,6 +297,136 @@ namespace DisplayHotkeys
             BeginSwitch(DisplayMode.External);
         }
 
+        private void ExecuteStage2Action()
+        {
+            SuspendActionType action = settings.Stage2Action;
+            AppLog.Info("Idle stage2 triggered: action=" + action +
+                        ", stage2Minutes=" + settings.Stage2Minutes +
+                        ", minutes=" + settings.TimerMinutes +
+                        ", ignoreMouse=" + settings.IdleIgnoreMouse);
+            UpdateUi();
+
+            int error;
+            bool suspended;
+            try
+            {
+                suspended = NativeMethods.Suspend(action == SuspendActionType.Hibernate, out error);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Suspend failed", ex);
+                suspended = false;
+                error = -1;
+            }
+
+            if (suspended)
+            {
+                AppLog.Info("Suspend requested: action=" + action);
+                return;
+            }
+
+            AppLog.Info("Suspend rejected: action=" + action + ", error=" + error);
+            ShowBalloon(
+                "无法进入" + (action == SuspendActionType.Hibernate ? "休眠" : "睡眠"),
+                "系统拒绝了本次操作（错误 " + error + "），已改为关闭显示器。" +
+                (action == SuspendActionType.Hibernate
+                    ? "如需休眠，请确认系统已启用休眠功能。"
+                    : string.Empty),
+                ToolTipIcon.Warning);
+            TurnOffMonitors(true);
+        }
+
+        private static string GetSuspendActionText(SuspendActionType action)
+        {
+            return action == SuspendActionType.Hibernate ? "进入休眠" : "进入睡眠";
+        }
+
+        private void SetStage2Enabled(bool enabled)
+        {
+            if (enabled && settings.Stage2Minutes <= settings.TimerMinutes)
+            {
+                ShowBalloon(
+                    "第二阶段时长太短",
+                    "第二阶段时长（" + settings.Stage2Minutes + " 分钟）必须大于息屏时长（" +
+                    settings.TimerMinutes + " 分钟），请在设置中调整。",
+                    ToolTipIcon.Warning);
+                return;
+            }
+
+            settings.IdleStage2Enabled = enabled;
+            stage2ActionExecuted = false;
+            stage2WarnedOneMinute = false;
+            settings.Save();
+            UpdateUi();
+            AppLog.Info("Idle stage2 set to " + enabled);
+
+            if (!enabled)
+            {
+                ShowBalloon("第二阶段已停用", "无操作达到时长后不会自动睡眠/休眠。", ToolTipIcon.Info);
+            }
+            else if (idleWatchEnabled)
+            {
+                ShowBalloon(
+                    "第二阶段已启用",
+                    "连续无操作满 " + settings.Stage2Minutes + " 分钟将" +
+                    GetSuspendActionText(settings.Stage2Action) + "。",
+                    ToolTipIcon.Info);
+            }
+            else
+            {
+                ShowBalloon(
+                    "第二阶段已保存",
+                    "启用空闲息屏后才会生效；当前空闲息屏是停用状态。",
+                    ToolTipIcon.Info);
+            }
+        }
+
+        private void SetStage2Action(SuspendActionType action)
+        {
+            settings.Stage2Action = action;
+            settings.Save();
+            UpdateUi();
+            ShowBalloon(
+                "第二阶段动作已设置",
+                "无操作满 " + settings.Stage2Minutes + " 分钟将" + GetSuspendActionText(action) + "。",
+                ToolTipIcon.Info);
+        }
+
+        private void SetStage2Minutes(int minutes)
+        {
+            if (minutes < 1)
+            {
+                minutes = 1;
+            }
+
+            if (minutes > 720)
+            {
+                minutes = 720;
+            }
+
+            if (settings.IdleStage2Enabled && minutes <= settings.TimerMinutes)
+            {
+                ShowBalloon(
+                    "第二阶段时长太短",
+                    "第二阶段时长必须大于息屏时长（" + settings.TimerMinutes +
+                    " 分钟），已保持 " + settings.Stage2Minutes + " 分钟不变。",
+                    ToolTipIcon.Warning);
+                return;
+            }
+
+            settings.Stage2Minutes = minutes;
+            stage2ActionExecuted = false;
+            stage2WarnedOneMinute = false;
+            settings.Save();
+            UpdateUi();
+            AppLog.Info("Stage2 minutes set to " + minutes);
+            ShowBalloon(
+                "第二阶段时长已设置",
+                "连续无操作满 " + minutes + " 分钟将" +
+                GetSuspendActionText(settings.Stage2Action) + "。",
+                ToolTipIcon.Info);
+        }
+
         private void SetTimerAction(TimerActionType action)
         {
             settings.TimerAction = action;
@@ -332,6 +468,8 @@ namespace DisplayHotkeys
             {
                 idleBaseline = DateTime.Now;
                 idleActionExecuted = false;
+                stage2ActionExecuted = false;
+                stage2WarnedOneMinute = false;
                 idleWarnedOneMinute = false;
             }
 
@@ -527,6 +665,8 @@ namespace DisplayHotkeys
 
                 idleBaseline = DateTime.Now;
                 idleActionExecuted = false;
+                stage2ActionExecuted = false;
+                stage2WarnedOneMinute = false;
                 idleWarnedOneMinute = false;
             }
             else if (!settings.IdleIgnoreMouse)
@@ -572,6 +712,8 @@ namespace DisplayHotkeys
 
                     idleBaseline = DateTime.Now;
                     idleActionExecuted = false;
+                    stage2ActionExecuted = false;
+                    stage2WarnedOneMinute = false;
                     idleWarnedOneMinute = false;
                 }
                 else if (!settings.IdleIgnoreMouse)
@@ -684,6 +826,7 @@ namespace DisplayHotkeys
                 "  切换前会检测第二屏幕；未检测到时会取消，避免黑屏。\n" +
                 "  空闲息屏按连续无操作时间计时，有输入会自动重新计时。\n" +
                 "  托盘菜单可开启“忽略鼠标操作”，只让键盘输入重置计时。\n" +
+                "  可选第二阶段：无操作更久后自动睡眠或休眠（同样受忽略鼠标设置影响）。\n" +
                 "  本工具只切换 Windows 已有显示目标，不创建虚拟显示器。\n" +
                 "  修改配置文件后，可在“更多 -> 重新加载配置”立即生效。";
 

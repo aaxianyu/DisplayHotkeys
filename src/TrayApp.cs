@@ -47,6 +47,9 @@ namespace DisplayHotkeys
         private ToolStripMenuItem timerActionMonitorOffItem;
         private ToolStripMenuItem timerActionExternalOnlyItem;
         private ToolStripMenuItem idleIgnoreMouseItem;
+        private ToolStripMenuItem stage2EnabledItem;
+        private ToolStripMenuItem stage2SleepItem;
+        private ToolStripMenuItem stage2HibernateItem;
         private ToolStripMenuItem autoStartItem;
         private readonly KeyboardIdleTracker keyboardIdleTracker;
 
@@ -58,6 +61,8 @@ namespace DisplayHotkeys
         private TimerActionType activeTimerAction;
         private DateTime? displayRefreshAt;
         private bool idleWarnedOneMinute;
+        private bool stage2ActionExecuted;
+        private bool stage2WarnedOneMinute;
         private bool powerResumed;
         private bool switching;
         private bool settingsOpen;
@@ -266,6 +271,39 @@ namespace DisplayHotkeys
             timerMenu.DropDownItems.Add(idleIgnoreMouseItem);
             timerMenu.DropDownItems.Add(new ToolStripSeparator());
 
+            stage2EnabledItem = new ToolStripMenuItem("启用自动睡眠/休眠（第二阶段）");
+            stage2EnabledItem.Click += delegate
+            {
+                SetStage2Enabled(!settings.IdleStage2Enabled);
+            };
+            timerMenu.DropDownItems.Add(stage2EnabledItem);
+
+            stage2SleepItem = new ToolStripMenuItem("第二阶段动作：睡眠");
+            stage2SleepItem.Click += delegate
+            {
+                SetStage2Action(SuspendActionType.Sleep);
+            };
+            stage2HibernateItem = new ToolStripMenuItem("第二阶段动作：休眠");
+            stage2HibernateItem.Click += delegate
+            {
+                SetStage2Action(SuspendActionType.Hibernate);
+            };
+            timerMenu.DropDownItems.Add(stage2SleepItem);
+            timerMenu.DropDownItems.Add(stage2HibernateItem);
+
+            int[] stage2Durations = new int[] { 60, 120, 240, 480 };
+            foreach (int duration in stage2Durations)
+            {
+                int minutes = duration;
+                ToolStripMenuItem item = new ToolStripMenuItem("第二阶段无操作 " + minutes + " 分钟");
+                item.Click += delegate
+                {
+                    SetStage2Minutes(minutes);
+                };
+                timerMenu.DropDownItems.Add(item);
+            }
+            timerMenu.DropDownItems.Add(new ToolStripSeparator());
+
             timerCancelItem = new ToolStripMenuItem("停用空闲息屏");
             timerCancelItem.Enabled = false;
             timerCancelItem.Click += delegate { StopIdleWatch(true, null); };
@@ -446,6 +484,8 @@ namespace DisplayHotkeys
                 {
                     idleBaseline = DateTime.Now;
                     idleActionExecuted = false;
+                    stage2ActionExecuted = false;
+                    stage2WarnedOneMinute = false;
                     idleWarnedOneMinute = false;
                     AppLog.Info("System resumed; idle watch timer reset");
                     ShowBalloon("系统已唤醒", "空闲息屏计时已重置。", ToolTipIcon.Info);
@@ -463,32 +503,68 @@ namespace DisplayHotkeys
             {
                 TimeSpan idleTime = GetEffectiveIdleTime();
                 TimeSpan threshold = TimeSpan.FromMinutes(settings.TimerMinutes);
-                if (idleTime >= threshold)
+                bool stage2Due = settings.IdleStage2Enabled &&
+                                 idleTime >= TimeSpan.FromMinutes(settings.Stage2Minutes);
+
+                if (stage2Due)
                 {
-                    if (!idleActionExecuted)
+                    if (!stage2ActionExecuted)
                     {
+                        stage2ActionExecuted = true;
                         idleActionExecuted = true;
-                        ExecuteIdleAction();
+                        ExecuteStage2Action();
                     }
                 }
                 else
                 {
-                    idleActionExecuted = false;
-                    TimeSpan remaining = threshold - idleTime;
-                    if (remaining <= TimeSpan.FromMinutes(1))
+                    stage2ActionExecuted = false;
+                    if (settings.IdleStage2Enabled)
                     {
-                        if (!idleWarnedOneMinute)
+                        TimeSpan stage2Remaining = TimeSpan.FromMinutes(settings.Stage2Minutes) - idleTime;
+                        if (stage2Remaining <= TimeSpan.FromMinutes(1))
                         {
-                            idleWarnedOneMinute = true;
-                            ShowBalloon(
-                                "空闲息屏",
-                                "还有 1 分钟无操作将" + GetTimerActionText(activeTimerAction) + "。",
-                                ToolTipIcon.Info);
+                            if (!stage2WarnedOneMinute)
+                            {
+                                stage2WarnedOneMinute = true;
+                                ShowBalloon(
+                                    "空闲息屏",
+                                    "还有 1 分钟无操作将" + GetSuspendActionText(settings.Stage2Action) + "。",
+                                    ToolTipIcon.Info);
+                            }
+                        }
+                        else
+                        {
+                            stage2WarnedOneMinute = false;
+                        }
+                    }
+
+                    if (idleTime >= threshold)
+                    {
+                        if (!idleActionExecuted)
+                        {
+                            idleActionExecuted = true;
+                            ExecuteIdleAction();
                         }
                     }
                     else
                     {
-                        idleWarnedOneMinute = false;
+                        idleActionExecuted = false;
+                        TimeSpan remaining = threshold - idleTime;
+                        if (remaining <= TimeSpan.FromMinutes(1))
+                        {
+                            if (!idleWarnedOneMinute)
+                            {
+                                idleWarnedOneMinute = true;
+                                ShowBalloon(
+                                    "空闲息屏",
+                                    "还有 1 分钟无操作将" + GetTimerActionText(activeTimerAction) + "。",
+                                    ToolTipIcon.Info);
+                            }
+                        }
+                        else
+                        {
+                            idleWarnedOneMinute = false;
+                        }
                     }
                 }
             }
@@ -553,8 +629,14 @@ namespace DisplayHotkeys
             }
 
             string modeName = DisplayConfig.GetModeName(displayStatus.Mode);
+            TimeSpan shownRemaining = GetRemainingIdleTime();
+            if (settings.IdleStage2Enabled && idleActionExecuted)
+            {
+                shownRemaining = GetRemainingStage2Time();
+            }
+
             string idleText = idleWatchEnabled
-                ? FormatRemaining(GetRemainingIdleTime())
+                ? FormatRemaining(shownRemaining)
                 : null;
 
             headerItem.Text = "当前模式：" + modeName +
@@ -577,6 +659,9 @@ namespace DisplayHotkeys
                 ? "停用空闲息屏（剩余 " + idleText + "）"
                 : "停用空闲息屏";
             idleIgnoreMouseItem.Checked = settings.IdleIgnoreMouse;
+            stage2EnabledItem.Checked = settings.IdleStage2Enabled;
+            stage2SleepItem.Checked = settings.Stage2Action == SuspendActionType.Sleep;
+            stage2HibernateItem.Checked = settings.Stage2Action == SuspendActionType.Hibernate;
 
             TimerActionType displayedAction = idleWatchEnabled
                 ? activeTimerAction
@@ -603,6 +688,12 @@ namespace DisplayHotkeys
         private TimeSpan GetRemainingIdleTime()
         {
             TimeSpan remaining = TimeSpan.FromMinutes(settings.TimerMinutes) - GetEffectiveIdleTime();
+            return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+        }
+
+        private TimeSpan GetRemainingStage2Time()
+        {
+            TimeSpan remaining = TimeSpan.FromMinutes(settings.Stage2Minutes) - GetEffectiveIdleTime();
             return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
         }
 

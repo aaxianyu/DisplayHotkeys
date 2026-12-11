@@ -21,6 +21,10 @@ namespace DisplayHotkeys
         private readonly RadioButton monitorOffRadio;
         private readonly RadioButton externalOnlyRadio;
         private readonly CheckBox idleIgnoreMouseCheck;
+        private readonly CheckBox stage2EnabledCheck;
+        private readonly NumericUpDown stage2MinutesInput;
+        private readonly RadioButton stage2SleepRadio;
+        private readonly RadioButton stage2HibernateRadio;
 
         public SettingsForm(AppSettings current, Func<AppSettings, string> applySettings)
         {
@@ -35,7 +39,7 @@ namespace DisplayHotkeys
             ShowInTaskbar = false;
             TopMost = true;
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(620, 522);
+            ClientSize = new Size(620, 638);
             Font = SystemFonts.MessageBoxFont;
 
             GroupBox hotkeyGroup = new GroupBox();
@@ -77,7 +81,7 @@ namespace DisplayHotkeys
             GroupBox timerGroup = new GroupBox();
             timerGroup.Text = "空闲息屏";
             timerGroup.Location = new Point(12, 294);
-            timerGroup.Size = new Size(596, 166);
+            timerGroup.Size = new Size(596, 282);
             Controls.Add(timerGroup);
 
             Label minutesLabel = new Label();
@@ -126,16 +130,60 @@ namespace DisplayHotkeys
             timerHint.Location = new Point(16, 136);
             timerGroup.Controls.Add(timerHint);
 
+            stage2EnabledCheck = new CheckBox();
+            stage2EnabledCheck.Text = "启用第二阶段：无操作更久后自动睡眠/休眠";
+            stage2EnabledCheck.AutoSize = true;
+            stage2EnabledCheck.Location = new Point(16, 162);
+            timerGroup.Controls.Add(stage2EnabledCheck);
+
+            Label stage2MinutesLabel = new Label();
+            stage2MinutesLabel.Text = "第二阶段时长";
+            stage2MinutesLabel.AutoSize = false;
+            stage2MinutesLabel.Location = new Point(16, 191);
+            stage2MinutesLabel.Size = new Size(110, 20);
+            stage2MinutesLabel.TextAlign = ContentAlignment.MiddleLeft;
+            timerGroup.Controls.Add(stage2MinutesLabel);
+
+            stage2MinutesInput = new NumericUpDown();
+            stage2MinutesInput.Minimum = 1;
+            stage2MinutesInput.Maximum = 720;
+            stage2MinutesInput.Location = new Point(132, 188);
+            stage2MinutesInput.Width = 72;
+            timerGroup.Controls.Add(stage2MinutesInput);
+
+            Label stage2MinutesUnit = new Label();
+            stage2MinutesUnit.Text = "分钟（从最后一次操作起算，须大于第一阶段）";
+            stage2MinutesUnit.AutoSize = true;
+            stage2MinutesUnit.Location = new Point(212, 192);
+            timerGroup.Controls.Add(stage2MinutesUnit);
+
+            Panel stage2Panel = new Panel();
+            stage2Panel.Location = new Point(16, 218);
+            stage2Panel.Size = new Size(560, 56);
+            timerGroup.Controls.Add(stage2Panel);
+
+            stage2SleepRadio = new RadioButton();
+            stage2SleepRadio.Text = "达到第二阶段时长后进入睡眠（唤醒快，内存保持供电）";
+            stage2SleepRadio.AutoSize = true;
+            stage2SleepRadio.Location = new Point(0, 2);
+            stage2Panel.Controls.Add(stage2SleepRadio);
+
+            stage2HibernateRadio = new RadioButton();
+            stage2HibernateRadio.Text = "达到第二阶段时长后进入休眠（写入硬盘断电，电源键唤醒）";
+            stage2HibernateRadio.AutoSize = true;
+            stage2HibernateRadio.Location = new Point(0, 28);
+            stage2Panel.Controls.Add(stage2HibernateRadio);
+
             Button resetButton = new Button();
             resetButton.Text = "恢复默认";
-            resetButton.Location = new Point(12, 470);
+            resetButton.Location = new Point(12, 586);
             resetButton.Size = new Size(92, 30);
             resetButton.Click += delegate { ApplyValuesToControls(new AppSettings()); };
             Controls.Add(resetButton);
 
             Button saveButton = new Button();
             saveButton.Text = "保存并应用";
-            saveButton.Location = new Point(402, 470);
+            saveButton.Location = new Point(402, 586);
             saveButton.Size = new Size(104, 30);
             saveButton.Click += OnSave;
             Controls.Add(saveButton);
@@ -143,7 +191,7 @@ namespace DisplayHotkeys
             Button cancelButton = new Button();
             cancelButton.Text = "取消";
             cancelButton.DialogResult = DialogResult.Cancel;
-            cancelButton.Location = new Point(514, 470);
+            cancelButton.Location = new Point(514, 586);
             cancelButton.Size = new Size(94, 30);
             Controls.Add(cancelButton);
 
@@ -244,6 +292,22 @@ namespace DisplayHotkeys
             monitorOffRadio.Checked = source.TimerAction == TimerActionType.MonitorOff;
             externalOnlyRadio.Checked = source.TimerAction == TimerActionType.ExternalOnly;
             idleIgnoreMouseCheck.Checked = source.IdleIgnoreMouse;
+
+            int stage2Minutes = source.Stage2Minutes;
+            if (stage2Minutes < 1)
+            {
+                stage2Minutes = 1;
+            }
+
+            if (stage2Minutes > 720)
+            {
+                stage2Minutes = 720;
+            }
+
+            stage2MinutesInput.Value = stage2Minutes;
+            stage2EnabledCheck.Checked = source.IdleStage2Enabled;
+            stage2SleepRadio.Checked = source.Stage2Action == SuspendActionType.Sleep;
+            stage2HibernateRadio.Checked = source.Stage2Action == SuspendActionType.Hibernate;
         }
 
         private void OnSave(object sender, EventArgs e)
@@ -260,6 +324,11 @@ namespace DisplayHotkeys
                 ? TimerActionType.ExternalOnly
                 : TimerActionType.MonitorOff;
             updated.IdleIgnoreMouse = idleIgnoreMouseCheck.Checked;
+            updated.IdleStage2Enabled = stage2EnabledCheck.Checked;
+            updated.Stage2Minutes = (int)stage2MinutesInput.Value;
+            updated.Stage2Action = stage2HibernateRadio.Checked
+                ? SuspendActionType.Hibernate
+                : SuspendActionType.Sleep;
 
             string validationError = ValidateSettings(updated);
             if (validationError != null)
@@ -335,6 +404,18 @@ namespace DisplayHotkeys
             if (settings.TimerMinutes < 1 || settings.TimerMinutes > 720)
             {
                 return "空闲时长必须在 1-720 分钟之间。";
+            }
+
+            if (settings.IdleStage2Enabled &&
+                (settings.Stage2Minutes < 1 || settings.Stage2Minutes > 720))
+            {
+                return "第二阶段时长必须在 1-720 分钟之间。";
+            }
+
+            if (settings.IdleStage2Enabled && settings.Stage2Minutes <= settings.TimerMinutes)
+            {
+                return "第二阶段时长（" + settings.Stage2Minutes +
+                       " 分钟）必须大于第一阶段熄屏时长（" + settings.TimerMinutes + " 分钟）。";
             }
 
             return null;

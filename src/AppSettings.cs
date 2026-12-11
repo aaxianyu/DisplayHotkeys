@@ -11,6 +11,12 @@ namespace DisplayHotkeys
         ExternalOnly = 1
     }
 
+    internal enum SuspendActionType
+    {
+        Sleep = 0,
+        Hibernate = 1
+    }
+
     internal sealed class AppSettings
     {
         public Hotkey HotkeyInternal;
@@ -23,6 +29,9 @@ namespace DisplayHotkeys
         public TimerActionType TimerAction;
         public bool IdleIgnoreMouse;
         public bool IdleWatchEnabled;
+        public bool IdleStage2Enabled;
+        public int Stage2Minutes;
+        public SuspendActionType Stage2Action;
         public bool StartupTipShown;
 
         public static string ConfigPath
@@ -42,6 +51,9 @@ namespace DisplayHotkeys
             TimerAction = TimerActionType.MonitorOff;
             IdleIgnoreMouse = false;
             IdleWatchEnabled = false;
+            IdleStage2Enabled = false;
+            Stage2Minutes = 120;
+            Stage2Action = SuspendActionType.Sleep;
             StartupTipShown = false;
         }
 
@@ -58,6 +70,9 @@ namespace DisplayHotkeys
             copy.TimerAction = TimerAction;
             copy.IdleIgnoreMouse = IdleIgnoreMouse;
             copy.IdleWatchEnabled = IdleWatchEnabled;
+            copy.IdleStage2Enabled = IdleStage2Enabled;
+            copy.Stage2Minutes = Stage2Minutes;
+            copy.Stage2Action = Stage2Action;
             copy.StartupTipShown = StartupTipShown;
             return copy;
         }
@@ -170,6 +185,44 @@ namespace DisplayHotkeys
                 }
             }
 
+            if (values.TryGetValue("IdleStage2Enabled", out value))
+            {
+                bool stage2Enabled;
+                if (bool.TryParse(value, out stage2Enabled))
+                {
+                    settings.IdleStage2Enabled = stage2Enabled;
+                }
+            }
+
+            if (values.TryGetValue("Stage2Minutes", out value))
+            {
+                int stage2Minutes;
+                if (int.TryParse(value, out stage2Minutes) && stage2Minutes >= 1 && stage2Minutes <= 720)
+                {
+                    settings.Stage2Minutes = stage2Minutes;
+                }
+                else
+                {
+                    AppLog.Info("Invalid Stage2Minutes: " + value);
+                }
+            }
+
+            if (values.TryGetValue("Stage2Action", out value))
+            {
+                if (string.Equals(value, "Hibernate", StringComparison.OrdinalIgnoreCase))
+                {
+                    settings.Stage2Action = SuspendActionType.Hibernate;
+                }
+                else if (string.Equals(value, "Sleep", StringComparison.OrdinalIgnoreCase))
+                {
+                    settings.Stage2Action = SuspendActionType.Sleep;
+                }
+                else
+                {
+                    AppLog.Info("Invalid Stage2Action: " + value);
+                }
+            }
+
             if (values.TryGetValue("StartupTipShown", out value))
             {
                 bool shown;
@@ -212,6 +265,13 @@ namespace DisplayHotkeys
                 builder.AppendLine();
                 builder.AppendLine("; 空闲息屏启用状态：True=程序启动时自动启用；False=启动时保持关闭。由程序维护。");
                 builder.AppendLine("IdleWatchEnabled=" + (IdleWatchEnabled ? "True" : "False"));
+                builder.AppendLine();
+                builder.AppendLine("; 第二阶段：连续无操作达到 Stage2Minutes 分钟后进入睡眠/休眠（必须大于 TimerMinutes）。");
+                builder.AppendLine("IdleStage2Enabled=" + (IdleStage2Enabled ? "True" : "False"));
+                builder.AppendLine("Stage2Minutes=" + Stage2Minutes);
+                builder.AppendLine();
+                builder.AppendLine("; 第二阶段动作：Sleep=睡眠；Hibernate=休眠。");
+                builder.AppendLine("Stage2Action=" + Stage2Action);
                 builder.AppendLine();
                 builder.AppendLine("; 首次启动提示是否已显示，由程序维护。");
                 builder.AppendLine("StartupTipShown=" + (StartupTipShown ? "True" : "False"));

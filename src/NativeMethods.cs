@@ -74,6 +74,20 @@ namespace DisplayHotkeys
             uint timeout,
             out UIntPtr result);
 
+        [DllImport("powrprof.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetSuspendState(
+            [MarshalAs(UnmanagedType.Bool)] bool hibernate,
+            [MarshalAs(UnmanagedType.Bool)] bool forceCritical,
+            [MarshalAs(UnmanagedType.Bool)] bool disableWakeEvent);
+
+        public static bool Suspend(bool hibernate, out int error)
+        {
+            bool suspended = SetSuspendState(hibernate, true, false);
+            error = suspended ? 0 : Marshal.GetLastWin32Error();
+            return suspended;
+        }
+
         public static bool TurnOffMonitors()
         {
             UIntPtr result;
