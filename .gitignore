@@ -1,0 +1,14 @@
+# Build output (exe is published via GitHub Releases)
+bin/
+obj/
+*.pdb
+
+# Visual Studio / IDE
+.vs/
+*.user
+*.suo
+
+# OS noise
+Thumbs.db
+Desktop.ini
+.DS_Store
