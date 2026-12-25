@@ -22,6 +22,7 @@ namespace DisplayHotkeys
         private readonly RadioButton externalOnlyRadio;
         private readonly CheckBox idleIgnoreMouseCheck;
         private readonly CheckBox stage2EnabledCheck;
+        private readonly CheckBox restoreScreenCheck;
         private readonly NumericUpDown stage2MinutesInput;
         private readonly RadioButton stage2SleepRadio;
         private readonly RadioButton stage2HibernateRadio;
@@ -39,7 +40,7 @@ namespace DisplayHotkeys
             ShowInTaskbar = false;
             TopMost = true;
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(620, 638);
+            ClientSize = new Size(620, 664);
             Font = SystemFonts.MessageBoxFont;
 
             GroupBox hotkeyGroup = new GroupBox();
@@ -81,7 +82,7 @@ namespace DisplayHotkeys
             GroupBox timerGroup = new GroupBox();
             timerGroup.Text = "空闲息屏";
             timerGroup.Location = new Point(12, 294);
-            timerGroup.Size = new Size(596, 282);
+            timerGroup.Size = new Size(596, 308);
             Controls.Add(timerGroup);
 
             Label minutesLabel = new Label();
@@ -174,16 +175,22 @@ namespace DisplayHotkeys
             stage2HibernateRadio.Location = new Point(0, 28);
             stage2Panel.Controls.Add(stage2HibernateRadio);
 
+            restoreScreenCheck = new CheckBox();
+            restoreScreenCheck.Text = "睡眠/休眠前先切回仅电脑屏幕（过程保持关屏）";
+            restoreScreenCheck.AutoSize = true;
+            restoreScreenCheck.Location = new Point(16, 280);
+            timerGroup.Controls.Add(restoreScreenCheck);
+
             Button resetButton = new Button();
             resetButton.Text = "恢复默认";
-            resetButton.Location = new Point(12, 586);
+            resetButton.Location = new Point(12, 612);
             resetButton.Size = new Size(92, 30);
             resetButton.Click += delegate { ApplyValuesToControls(new AppSettings()); };
             Controls.Add(resetButton);
 
             Button saveButton = new Button();
             saveButton.Text = "保存并应用";
-            saveButton.Location = new Point(402, 586);
+            saveButton.Location = new Point(402, 612);
             saveButton.Size = new Size(104, 30);
             saveButton.Click += OnSave;
             Controls.Add(saveButton);
@@ -191,7 +198,7 @@ namespace DisplayHotkeys
             Button cancelButton = new Button();
             cancelButton.Text = "取消";
             cancelButton.DialogResult = DialogResult.Cancel;
-            cancelButton.Location = new Point(514, 586);
+            cancelButton.Location = new Point(514, 612);
             cancelButton.Size = new Size(94, 30);
             Controls.Add(cancelButton);
 
@@ -308,6 +315,7 @@ namespace DisplayHotkeys
             stage2EnabledCheck.Checked = source.IdleStage2Enabled;
             stage2SleepRadio.Checked = source.Stage2Action == SuspendActionType.Sleep;
             stage2HibernateRadio.Checked = source.Stage2Action == SuspendActionType.Hibernate;
+            restoreScreenCheck.Checked = source.RestoreScreenBeforeSuspend;
         }
 
         private void OnSave(object sender, EventArgs e)
@@ -329,6 +337,7 @@ namespace DisplayHotkeys
             updated.Stage2Action = stage2HibernateRadio.Checked
                 ? SuspendActionType.Hibernate
                 : SuspendActionType.Sleep;
+            updated.RestoreScreenBeforeSuspend = restoreScreenCheck.Checked;
 
             string validationError = ValidateSettings(updated);
             if (validationError != null)

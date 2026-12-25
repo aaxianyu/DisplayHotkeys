@@ -50,6 +50,7 @@ namespace DisplayHotkeys
         private ToolStripMenuItem stage2EnabledItem;
         private ToolStripMenuItem stage2SleepItem;
         private ToolStripMenuItem stage2HibernateItem;
+        private ToolStripMenuItem restoreScreenItem;
         private ToolStripMenuItem autoStartItem;
         private readonly KeyboardIdleTracker keyboardIdleTracker;
 
@@ -290,6 +291,13 @@ namespace DisplayHotkeys
             };
             timerMenu.DropDownItems.Add(stage2SleepItem);
             timerMenu.DropDownItems.Add(stage2HibernateItem);
+
+            restoreScreenItem = new ToolStripMenuItem("睡眠/休眠前切回电脑屏幕");
+            restoreScreenItem.Click += delegate
+            {
+                SetRestoreScreenBeforeSuspend(!settings.RestoreScreenBeforeSuspend);
+            };
+            timerMenu.DropDownItems.Add(restoreScreenItem);
 
             int[] stage2Durations = new int[] { 60, 120, 240, 480 };
             foreach (int duration in stage2Durations)
@@ -662,6 +670,7 @@ namespace DisplayHotkeys
             stage2EnabledItem.Checked = settings.IdleStage2Enabled;
             stage2SleepItem.Checked = settings.Stage2Action == SuspendActionType.Sleep;
             stage2HibernateItem.Checked = settings.Stage2Action == SuspendActionType.Hibernate;
+            restoreScreenItem.Checked = settings.RestoreScreenBeforeSuspend;
 
             TimerActionType displayedAction = idleWatchEnabled
                 ? activeTimerAction

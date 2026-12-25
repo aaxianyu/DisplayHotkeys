@@ -211,7 +211,8 @@ namespace DisplayHotkeys
             AppLog.Info("Idle watch enabled: " + minutes + " minute(s), action=" + action +
                         ", ignoreMouse=" + settings.IdleIgnoreMouse +
                         ", stage2=" + settings.IdleStage2Enabled +
-                        "/" + settings.Stage2Action + "@" + settings.Stage2Minutes + "min");
+                        "/" + settings.Stage2Action + "@" + settings.Stage2Minutes + "min" +
+                        ", restoreScreen=" + settings.RestoreScreenBeforeSuspend);
             UpdateUi();
 
             if (silent)
@@ -300,12 +301,86 @@ namespace DisplayHotkeys
         private void ExecuteStage2Action()
         {
             SuspendActionType action = settings.Stage2Action;
+            bool restoreScreen = settings.RestoreScreenBeforeSuspend;
             AppLog.Info("Idle stage2 triggered: action=" + action +
                         ", stage2Minutes=" + settings.Stage2Minutes +
                         ", minutes=" + settings.TimerMinutes +
-                        ", ignoreMouse=" + settings.IdleIgnoreMouse);
+                        ", ignoreMouse=" + settings.IdleIgnoreMouse +
+                        ", restoreScreen=" + restoreScreen);
             UpdateUi();
 
+            if (restoreScreen)
+            {
+                switching = true;
+                DisplayStatus beforeSuspend = DisplayConfig.GetStatus();
+                AppLog.Info("Pre-suspend switch to Internal: current=" + beforeSuspend.Mode);
+                if (beforeSuspend.Mode == DisplayMode.Internal)
+                {
+                    AppLog.Info("Pre-suspend switch skipped: already Internal");
+                    switching = false;
+                }
+                else
+                {
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        SwitchResult switchResult;
+                        try
+                        {
+                            switchResult = DisplayConfig.SwitchTo(DisplayMode.Internal);
+                        }
+                        catch (Exception ex)
+                        {
+                            AppLog.Error("Pre-suspend switch to Internal failed", ex);
+                            switchResult = new SwitchResult();
+                            switchResult.Target = DisplayMode.Internal;
+                            switchResult.Actual = DisplayMode.Unknown;
+                            switchResult.Message = "切换失败：" + ex.Message;
+                        }
+
+                        AppLog.Info("Pre-suspend switch result: success=" + switchResult.Success +
+                                    ", target=" + switchResult.Target + ", actual=" + switchResult.Actual +
+                                    ", error=" + switchResult.ErrorCode + ", message=" + switchResult.Message);
+
+                        if (!switchResult.Success)
+                        {
+                            PostUi(delegate
+                            {
+                                ShowBalloon(
+                                    "无法在睡眠/休眠前切回电脑屏幕",
+                                    "将按当前显示模式继续" + GetSuspendActionText(action) +
+                                    "；唤醒后若看不到登录界面，可按投影键切回电脑屏幕。",
+                                    ToolTipIcon.Warning);
+                            });
+                        }
+
+                        // 先关屏再睡眠：即使切换过程中屏幕被点亮，睡眠请求发出前先关掉，避免闪亮。
+                        try
+                        {
+                            bool offSent = NativeMethods.TurnOffMonitors();
+                            AppLog.Info("Pre-suspend monitor off sent=" + offSent);
+                        }
+                        catch (Exception ex)
+                        {
+                            AppLog.Error("Pre-suspend monitor off failed", ex);
+                        }
+
+                        TrySuspend(action);
+                        PostUi(delegate
+                        {
+                            switching = false;
+                            RefreshStatus();
+                            UpdateUi();
+                        });
+                    });
+                    return;
+                }
+            }
+
+            TrySuspend(action);
+        }
+
+        private bool TrySuspend(SuspendActionType action)
+        {
             int error;
             bool suspended;
             try
@@ -322,7 +397,7 @@ namespace DisplayHotkeys
             if (suspended)
             {
                 AppLog.Info("Suspend requested: action=" + action);
-                return;
+                return true;
             }
 
             AppLog.Info("Suspend rejected: action=" + action + ", error=" + error);
@@ -334,6 +409,7 @@ namespace DisplayHotkeys
                     : string.Empty),
                 ToolTipIcon.Warning);
             TurnOffMonitors(true);
+            return false;
         }
 
         private static string GetSuspendActionText(SuspendActionType action)
@@ -379,6 +455,20 @@ namespace DisplayHotkeys
                     "启用空闲息屏后才会生效；当前空闲息屏是停用状态。",
                     ToolTipIcon.Info);
             }
+        }
+
+        private void SetRestoreScreenBeforeSuspend(bool enabled)
+        {
+            settings.RestoreScreenBeforeSuspend = enabled;
+            settings.Save();
+            UpdateUi();
+            AppLog.Info("Restore screen before suspend set to " + enabled);
+            ShowBalloon(
+                enabled ? "已开启睡眠/休眠前切回电脑屏幕" : "已关闭睡眠/休眠前切回电脑屏幕",
+                enabled
+                    ? "进入睡眠/休眠前会先切回仅电脑屏幕（过程保持关屏），唤醒后可在自带屏上看到登录界面。"
+                    : "进入睡眠/休眠时保留当前显示模式；唤醒后登录界面可能只在外接屏上。",
+                ToolTipIcon.Info);
         }
 
         private void SetStage2Action(SuspendActionType action)

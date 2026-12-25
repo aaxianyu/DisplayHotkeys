@@ -32,6 +32,7 @@ namespace DisplayHotkeys
         public bool IdleStage2Enabled;
         public int Stage2Minutes;
         public SuspendActionType Stage2Action;
+        public bool RestoreScreenBeforeSuspend;
         public bool StartupTipShown;
 
         public static string ConfigPath
@@ -54,6 +55,7 @@ namespace DisplayHotkeys
             IdleStage2Enabled = false;
             Stage2Minutes = 120;
             Stage2Action = SuspendActionType.Sleep;
+            RestoreScreenBeforeSuspend = true;
             StartupTipShown = false;
         }
 
@@ -73,6 +75,7 @@ namespace DisplayHotkeys
             copy.IdleStage2Enabled = IdleStage2Enabled;
             copy.Stage2Minutes = Stage2Minutes;
             copy.Stage2Action = Stage2Action;
+            copy.RestoreScreenBeforeSuspend = RestoreScreenBeforeSuspend;
             copy.StartupTipShown = StartupTipShown;
             return copy;
         }
@@ -223,6 +226,15 @@ namespace DisplayHotkeys
                 }
             }
 
+            if (values.TryGetValue("RestoreScreenBeforeSuspend", out value))
+            {
+                bool restoreBeforeSuspend;
+                if (bool.TryParse(value, out restoreBeforeSuspend))
+                {
+                    settings.RestoreScreenBeforeSuspend = restoreBeforeSuspend;
+                }
+            }
+
             if (values.TryGetValue("StartupTipShown", out value))
             {
                 bool shown;
@@ -272,6 +284,9 @@ namespace DisplayHotkeys
                 builder.AppendLine();
                 builder.AppendLine("; 第二阶段动作：Sleep=睡眠；Hibernate=休眠。");
                 builder.AppendLine("Stage2Action=" + Stage2Action);
+                builder.AppendLine();
+                builder.AppendLine("; 睡眠/休眠前是否先切回仅电脑屏幕（避免唤醒后在外接屏上看不到登录界面）：True=先切回。");
+                builder.AppendLine("RestoreScreenBeforeSuspend=" + (RestoreScreenBeforeSuspend ? "True" : "False"));
                 builder.AppendLine();
                 builder.AppendLine("; 首次启动提示是否已显示，由程序维护。");
                 builder.AppendLine("StartupTipShown=" + (StartupTipShown ? "True" : "False"));
